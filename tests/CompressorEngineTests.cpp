@@ -1,0 +1,171 @@
+#include "dsp/CompressorEngine.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+using namespace dmq::dsp;
+
+namespace
+{
+    constexpr double fs = 48000.0;
+
+    CompressorEngine::Settings neutral()
+    {
+        CompressorEngine::Settings s;
+        s.level.on = false;
+        s.peak.on = false;
+        s.autoMakeup = false;
+        return s;
+    }
+
+    /** Runs a sine (Mid amp, Side amp) for `seconds`; returns output Mid and Side RMS over the last half, in dB re input. */
+    std::pair<double, double> run (CompressorEngine& e, double midAmp, double sideAmp, double seconds, double freq = 1000.0)
+    {
+        const int n = (int) (seconds * fs);
+        std::vector<float> m ((size_t) n), s ((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto x = std::sin (2.0 * std::numbers::pi * freq * i / fs);
+            m[(size_t) i] = (float) (midAmp * x);
+            s[(size_t) i] = (float) (sideAmp * x);
+        }
+        auto in = m, inS = s;
+        for (int i = 0; i < n; i += 256)
+            e.process (m.data() + i, s.data() + i, std::min (256, n - i));
+        double a = 0, b = 0, c = 0, d = 0;
+        for (int i = n / 2; i < n; ++i)
+        {
+            a += m[(size_t) i] * m[(size_t) i]; b += in[(size_t) i] * in[(size_t) i];
+            c += s[(size_t) i] * s[(size_t) i]; d += inS[(size_t) i] * inS[(size_t) i];
+        }
+        return { 10.0 * std::log10 ((a + 1e-20) / (b + 1e-20)), 10.0 * std::log10 ((c + 1e-20) / (d + 1e-20)) };
+    }
+}
+
+TEST (CompressorEngine, NeutralIsADelayOnly)
+{
+    for (int factor : { 1, 2, 4 })
+    {
+        CompressorEngine e;
+        e.prepare (fs * factor, factor);
+        e.setSettings (neutral());
+        e.snap();
+        const int lat = CompressorEngine::latency (factor) * factor;
+        std::vector<float> m (4096, 0.0f), s (4096, 0.0f);
+        m[100] = 0.5f;
+        s[200] = 0.25f;
+        e.process (m.data(), s.data(), 4096);
+        for (int i = 0; i < 4096; ++i)
+        {
+            EXPECT_NEAR (m[(size_t) i], i == 100 + lat ? 0.5f : 0.0f, 1e-6) << "factor " << factor << " at " << i;
+            EXPECT_NEAR (s[(size_t) i], i == 200 + lat ? 0.25f : 0.0f, 1e-6) << "factor " << factor << " at " << i;
+        }
+    }
+}
+
+TEST (CompressorEngine, BothStagesAddUp)
+{
+    CompressorEngine e;
+    e.prepare (fs, 1);
+    auto s = neutral();
+    s.level.on = true;
+    s.level.thresholdDb = -20.0;
+    s.level.ratio = 2.0;
+    e.setSettings (s);
+    const auto levelOnly = run (e, 0.5, 0.0, 3.0).first;
+    EXPECT_LT (levelOnly, -4.0);
+
+    s.peak.on = true;
+    s.peak.thresholdDb = -20.0;
+    s.peak.ratio = 4.0;
+    CompressorEngine e2;
+    e2.prepare (fs, 1);
+    e2.setSettings (s);
+    EXPECT_LT (run (e2, 0.5, 0.0, 3.0).first, levelOnly - 1.0);
+}
+
+TEST (CompressorEngine, MidSideCompressesTheChannelsApart)
+{
+    auto s = neutral();
+    s.peak.on = true;
+    s.peak.thresholdDb = -30.0;
+    s.peak.ratio = 10.0;
+    s.link = 0.0;
+    s.processing = CompressorEngine::Processing::midSide;
+    CompressorEngine e;
+    e.prepare (fs, 1);
+    e.setSettings (s);
+    const auto [mid, side] = run (e, 0.5, 0.01, 2.0);   // loud Mid, quiet Side
+    EXPECT_LT (mid, -10.0);
+    EXPECT_NEAR (side, 0.0, 0.5);
+}
+
+TEST (CompressorEngine, AutoMakeupRestoresTheReduction)
+{
+    auto s = neutral();
+    s.level.on = true;
+    s.level.thresholdDb = -20.0;
+    s.level.ratio = 3.0;
+    s.autoMakeup = true;
+    CompressorEngine e;
+    e.prepare (fs, 1);
+    e.setSettings (s);
+    EXPECT_NEAR (run (e, 0.5, 0.0, 20.0).first, 0.0, 1.0);
+}
+
+TEST (CompressorEngine, CleanToneAddsNothingAndColourAddsHarmonics)
+{
+    auto thd = [] (CompressorEngine::Tone tone)
+    {
+        auto s = neutral();
+        s.tone1.tone = tone;
+        s.tone1.driveDb = 18.0;
+        CompressorEngine e;
+        e.prepare (fs, 1);
+        e.setSettings (s);
+        e.snap();
+        const int n = 48000;
+        std::vector<float> m ((size_t) n), sd ((size_t) n, 0.0f);
+        const double f = 750.0;   // 64 cycles per 4096
+        for (int i = 0; i < n; ++i)
+            m[(size_t) i] = (float) (0.5 * std::sin (2.0 * std::numbers::pi * f * i / fs));
+        e.process (m.data(), sd.data(), n);
+        // Energy outside the fundamental over the last 4096 samples (DFT bins).
+        const int N = 4096, start = n - N;
+        double fund = 0, rest = 0;
+        for (int h = 1; h <= 9; ++h)
+        {
+            double re = 0, im = 0;
+            for (int i = 0; i < N; ++i)
+            {
+                re += m[(size_t) (start + i)] * std::cos (2.0 * std::numbers::pi * 64 * h * i / N);
+                im += m[(size_t) (start + i)] * std::sin (2.0 * std::numbers::pi * 64 * h * i / N);
+            }
+            (h == 1 ? fund : rest) += re * re + im * im;
+        }
+        return 10.0 * std::log10 ((rest + 1e-30) / fund);
+    };
+    EXPECT_LT (thd (CompressorEngine::Tone::clean), -100.0);
+    EXPECT_GT (thd (CompressorEngine::Tone::tube), -60.0);
+    EXPECT_GT (thd (CompressorEngine::Tone::clip), -60.0);
+}
+
+TEST (CompressorEngine, MetersReportEachStage)
+{
+    auto s = neutral();
+    s.level.on = true;
+    s.level.thresholdDb = -20.0;
+    s.peak.on = true;
+    s.peak.thresholdDb = -12.0;
+    CompressorEngine e;
+    e.prepare (fs, 1);
+    e.setSettings (s);
+    run (e, 0.8, 0.0, 2.0);
+    const auto m = e.takeMeters();
+    EXPECT_GT (m.level, 1.0);
+    EXPECT_GT (m.peak, 0.1);
+    EXPECT_DOUBLE_EQ (e.takeMeters().level, 0.0);
+}
