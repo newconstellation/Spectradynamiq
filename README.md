@@ -7,12 +7,41 @@ works as a clean mastering compressor or a coloured one.
 
 Part of the SPECTRA plugin family (HARMONIQ, TRANSMORPHIQ).
 
-## Status: test prototype (v0.0.1)
+## Status: test prototype (v0.0.2)
 
 The full engine with JUCE's generic parameter editor and a meter strip
 (input, Level and Peak gain reduction, upward lift, auto makeup, output).
 The designed panel follows the mockup later. Not in this build yet: presets
 and A/B, external sidechain input, Delta listen.
+
+### What changed in v0.0.2
+
+v0.0.1 worked but did not bring a master to life. Measured on a dynamic
+acoustic jazz track with about 4 dB of levelling and up to 6 dB of peak
+reduction, it left the crest factor where it was (19.5 to 19.3 dB) and came
+out 1 dB quieter. v0.0.2 replaces that voicing:
+
+- **Feedback levelling**: the Level stage detects on its own output. Same
+  ratio, but the grip eases in and the timing follows the ratio.
+- **Two-stage Program release**: a slow part (500 ms up, 2 s down) carries
+  the average, a fast part (12 ms up, 90 ms down) takes what stands above
+  it and lets go at once, so a loud hit does not duck what follows it.
+- **Colour follows the compression**: each tone stage is driven harder as
+  its compressor works (1.25 dB of drive per dB of reduction, up to
+  +12 dB). Before, compressing took colour away.
+- **Slower tone auto-gain** (2 s, not 300 ms): holds the average level and
+  lets the swell through. Drive starts 6 dB hotter.
+- **Auto makeup holds the loud passages' reduction** (1 s up, 15 s down), as
+  an engineer would set it: loud parts return to where they were, quiet
+  parts come up.
+- **Weight** and **Air**: first-order shelves after the stages (90 Hz up to
+  +3 dB, 9 kHz up to +4 dB), default 30 %.
+- New defaults: Peak attack 15 ms and ratio 3:1, sidechain HPF 90 Hz, Level
+  tone Tape at Drive 6.
+
+Same track and thresholds now: crest 18.2 dB, 1 dB louder than the input at
+nearly the same peak. `dmq_render in.raw [out.raw] [id=value ...]` (48 kHz
+stereo float) prints these numbers for any settings.
 
 ### Signal path
 

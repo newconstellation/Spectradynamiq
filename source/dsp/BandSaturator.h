@@ -227,6 +227,18 @@ public:
         sideSample = static_cast<float> (out[1]);
     }
 
+    /** Scales the drive (linear, 1 = none) from outside, per sample if wanted:
+        DYNAMIQ pushes the tone stage harder as its compressor works. Drive
+        in, divide out still holds, so it changes colour, not level. */
+    void setDriveModulation (double linear) noexcept { driveModulation = std::clamp (linear, 0.25, 8.0); }
+
+    /** How fast the auto-gain matches the level (default autoGainSeconds).
+        Slower lets short-term density changes through and holds the average. */
+    void setAutoGainSeconds (double seconds) noexcept
+    {
+        autoGainCoefficient = std::exp (-1.0 / (std::max (0.01, seconds) * rate));
+    }
+
     /** The auto-gain's RMS match right now (linear). */
     double autoGain() const noexcept { return matchGain; }
 
@@ -268,7 +280,7 @@ private:
         {
             auto& s = inst.sat[ch];
             s.setAsymmetry (asymmetry);
-            d[ch] = s.process (drive * x[ch], inst.character) * inverseDrive - inst.clean[ch].process (x[ch]);
+            d[ch] = s.process (drive * driveModulation * x[ch], inst.character) * (inverseDrive / driveModulation) - inst.clean[ch].process (x[ch]);
         }
         if (lr)
         {
@@ -334,7 +346,7 @@ private:
     bool projecting = true, measuring = true;
 
     bool settled = false;
-    double inverseDrive = 2.0;
+    double inverseDrive = 2.0, driveModulation = 1.0;
     double targetDrive = 0.5, drive = 0.5, asymmetry = 0.0, harmonics = 0.0, autoWeight = 1.0;
     std::array<double, 2> targetMix { 1.0, 1.0 }, mix { 1.0, 1.0 };
 };

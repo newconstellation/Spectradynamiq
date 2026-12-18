@@ -49,6 +49,12 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
     AudioProcessorValueTreeState::ParameterLayout layout;
 
+    // Gentle shelves after the stages: lows at 90 Hz (up to +3 dB), highs at 9 kHz (up to +4 dB).
+    layout.add (std::make_unique<AudioParameterFloat> (pid (ids::weight), "Weight",
+        NormalisableRange<float> (0.0f, 100.0f), 30.0f, percent()));
+    layout.add (std::make_unique<AudioParameterFloat> (pid (ids::air), "Air",
+        NormalisableRange<float> (0.0f, 100.0f), 30.0f, percent()));
+
     layout.add (std::make_unique<AudioParameterFloat> (pid (ids::inputGain), "Input",
         NormalisableRange<float> (-24.0f, 24.0f), 0.0f, db()));
 
@@ -70,7 +76,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             NormalisableRange<float> (1.0f, 12.0f), 6.0f, db()));
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::levelFloor), "Upward Floor",
             NormalisableRange<float> (-80.0f, -30.0f), -60.0f, db()));
-        addTone (*g, "Level", ids::tone1, ids::drive1, ids::asym1, ids::autoGain1, 0);
+        addTone (*g, "Level", ids::tone1, ids::drive1, ids::asym1, ids::autoGain1, 1);   // Tape
         layout.add (std::move (g));
     }
     {
@@ -79,9 +85,9 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::peakThreshold), "Peak Threshold",
             NormalisableRange<float> (-40.0f, 0.0f), -8.0f, db()));
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::peakRatio), "Peak Ratio",
-            skewed (1.5f, 20.0f, 4.0f), 4.0f, ratio()));
+            skewed (1.5f, 20.0f, 4.0f), 3.0f, ratio()));
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::peakAttack), "Peak Attack",
-            skewed (0.1f, 50.0f, 3.0f), 3.0f, ms()));
+            skewed (0.1f, 50.0f, 3.0f), 15.0f, ms()));   // slow enough to let transients through (mastering)
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::peakRelease), "Peak Release",
             skewed (20.0f, 1000.0f, 150.0f), 150.0f, ms()));
         g->addChild (std::make_unique<AudioParameterBool> (pid (ids::peakAdapt), "Peak Adapt Release", true));
@@ -91,7 +97,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     {
         auto g = std::make_unique<AudioProcessorParameterGroup> ("sc", "Sidechain & Routing", " | ");
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::sidechainHpf), "Sidechain HPF",
-            skewed (20.0f, 400.0f, 90.0f), 20.0f,
+            skewed (20.0f, 400.0f, 90.0f), 90.0f,   // on by default: the low end does not drive the reduction
             withText ("Hz", [] (float v) { return v <= 20.5f ? String ("Off") : String (roundToInt (v)); })));
         g->addChild (std::make_unique<AudioParameterBool> (pid (ids::sidechainListen), "Sidechain Listen", false));
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::link), "Link",

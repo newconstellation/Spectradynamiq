@@ -182,3 +182,64 @@ TEST (Link, FollowsTheLargerReduction)
     dyn::link (h, 0.0);
     EXPECT_DOUBLE_EQ (h[1], 0.0);
 }
+
+TEST (LevelStage, FeedbackSettlesToTheSameRatio)
+{
+    for (double ratio : { 2.0, 4.0, 6.0 })
+    {
+        LevelStage st;
+        st.prepare (fs);
+        LevelStage::Settings s;
+        s.thresholdDb = -20.0;
+        s.ratio = ratio;
+        s.feedback = true;
+        st.setSettings (s);
+        // 0 dBFS in, 20 over: the output sits 20 / ratio over, so the reduction is 20 (1 - 1 / ratio).
+        EXPECT_NEAR (settle (st, 1.0, 5.0), -20.0 * (1.0 - 1.0 / ratio), 0.5) << "ratio " << ratio;
+    }
+}
+
+TEST (LevelStage, FeedbackStaysStableOnAStep)
+{
+    LevelStage st;
+    st.prepare (fs);
+    LevelStage::Settings s;
+    s.thresholdDb = -30.0;
+    s.ratio = 6.0;
+    s.feedback = true;
+    s.release = LevelStage::Release::fast;
+    st.setSettings (s);
+    double lowest = 0.0;
+    for (int i = 0; i < (int) fs; ++i)
+    {
+        const auto x = std::sin (2.0 * std::numbers::pi * 1000.0 * i / fs);
+        lowest = std::min (lowest, st.process (x, x)[0]);
+    }
+    // Settles at 25 dB; the onset may overshoot a little, never run away.
+    EXPECT_GT (lowest, -25.0 * 1.25);
+}
+
+TEST (LevelStage, TwoStageLetsGoOfAHitWhileHoldingTheAverage)
+{
+    auto run = [] (bool twoStage)
+    {
+        LevelStage st;
+        st.prepare (fs);
+        LevelStage::Settings s;
+        s.thresholdDb = -30.0;
+        s.ratio = 3.0;
+        s.twoStage = twoStage;
+        st.setSettings (s);
+        settle (st, 0.1, 6.0);                          // a steady bed, 10 dB over
+        const auto bed = settle (st, 0.1, 0.01);
+        settle (st, 0.8, 0.05);                         // a 50 ms hit, 18 dB louder
+        const auto after = settle (st, 0.1, 0.25);      // 250 ms later
+        return std::pair { bed, after };
+    };
+    const auto [bed2, after2] = run (true);
+    const auto [bed1, after1] = run (false);
+    EXPECT_NEAR (bed2, bed1, 0.3);                      // same static curve
+    EXPECT_NEAR (after2, bed2, 2.5);                    // two-stage: nearly back at the bed's gain
+    EXPECT_GT (after2, after1 + 1.0);                   // and well ahead of the single release
+    EXPECT_LT (after1, bed1 - 2.0);                     // single slow release: still ducked
+}

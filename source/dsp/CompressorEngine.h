@@ -24,6 +24,17 @@ namespace dmq::dsp
       latency never changes.
     - Makeup: manual, or Auto: follows the average downward reduction (3 s),
       not the upward lift, so lift is heard as lift.
+    - Voicing (Settings::dynamic). The plugin always runs Dynamic; off is the
+      v0.0.1 voicing (feed-forward Level, a tone stage at a fixed drive,
+      300 ms auto-gain), kept as a baseline for the tests and dmq_render.
+      Dynamic: the Level stage detects on its own output (feedback); each
+      tone stage is driven harder as its compressor works (the reduction is
+      given back as drive, and a quarter more, up to +12 dB), so the colour
+      swells on loud passages instead of thinning when the gain comes down;
+      the tone's auto-gain matches over 2 s, holding the average level but
+      letting that swell through; Drive starts 6 dB hotter; and two gentle
+      first-order shelves follow the stages: Weight (lows, 90 Hz, up to
+      +3 dB) and Air (highs, 9 kHz, up to +4 dB).
     - Sidechain listen: the output is what the first stage's detector hears
       (after the sidechain high-pass), as Mid/Side. Monitoring only.
 
@@ -54,11 +65,17 @@ public:
         bool autoMakeup = true;
         double makeupDb = 0.0;
         bool sidechainListen = false;
+        bool dynamic = false;          // the plugin sets true; false = the v0.0.1 voicing (test baseline)
+        double weight = 0.0, air = 0.0; // 0..1
     };
 
     /** The panel's Drive 0..24 dB maps to the saturator's -12..+12 dB: at 0 a
         mastering-level signal is only just touched, at 24 it is pushed hard. */
-    static constexpr double driveOffsetDb = -12.0;
+    static constexpr double driveOffsetDb = -12.0, dynamicDriveOffsetDb = -6.0;
+    /** Dynamic: dB of extra drive per dB of the stage's reduction, and its cap. */
+    static constexpr double driveFollow = 1.25, driveFollowMaxDb = 12.0;
+    static constexpr double classicAutoGainSeconds = 0.3, dynamicAutoGainSeconds = 2.0;
+    static constexpr double weightHz = 90.0, weightMaxDb = 3.0, airHz = 9000.0, airMaxDb = 4.0;
     static constexpr double autoMakeupSeconds = 3.0;
 
     /** Base-rate samples the two tone stages add. */
@@ -74,7 +91,13 @@ public:
         for (auto& pair : listenFilters)
             for (auto& f : pair)
                 f.prepare (rate);
+        for (auto& f : weightFilters)
+            f.setCoefficients (weightHz, rate);
+        for (auto& f : airFilters)
+            f.setCoefficients (airHz, rate);
         makeupCoefficient = dyn::coefficient (autoMakeupSeconds, rate);
+        heldUp = dyn::coefficient (1.0, rate);
+        heldDown = dyn::coefficient (15.0, rate);
         gainCoefficient = dyn::coefficient (0.02, rate);
         reset();
     }
@@ -88,18 +111,33 @@ public:
         for (auto& pair : listenFilters)
             for (auto& f : pair)
                 f.reset();
-        averageReduction = 0.0;
+        for (auto& f : weightFilters)
+            f.reset();
+        for (auto& f : airFilters)
+            f.reset();
+        averageReduction = heldReduction = 0.0;
         makeup = targetMakeup();
+        weightGain = targetWeight();
+        airGain = targetAir();
         clearMeters();
     }
 
     void setSettings (const Settings& s) noexcept
     {
         settings = s;
-        level.setSettings (s.level);
+        auto l = s.level;
+        l.feedback = s.dynamic;
+        l.twoStage = s.dynamic;
+        level.setSettings (l);
         peak.setSettings (s.peak);
         tones[0].setSettings (toneSettings (s.tone1));
         tones[1].setSettings (toneSettings (s.tone2));
+        for (auto& t : tones)
+        {
+            t.setAutoGainSeconds (s.dynamic ? dynamicAutoGainSeconds : classicAutoGainSeconds);
+            if (! s.dynamic)
+                t.setDriveModulation (1.0);
+        }
     }
 
     /** Jumps smoothed values to their targets (after prepare or a preset load). */
@@ -108,6 +146,8 @@ public:
         for (auto& t : tones)
             t.snap();
         makeup = targetMakeup();
+        weightGain = targetWeight();
+        airGain = targetAir();
     }
 
     void process (float* mid, float* side, int numSamples) noexcept
@@ -141,6 +181,13 @@ public:
 
                 // Tone 1 always follows the Level stage, Tone 2 the Peak stage.
                 auto& tone = tones[isLevel ? 0 : 1];
+                if (settings.dynamic)
+                {
+                    // The colour follows the compression: what the stage takes off, and a little more, goes back in as drive.
+                    const auto reduced = isLevel ? std::max (level.reductionDb (0), level.reductionDb (1))
+                                                 : std::max (peak.reductionDb (0), peak.reductionDb (1));
+                    tone.setDriveModulation (dyn::fromDb (std::min (driveFollowMaxDb, driveFollow * reduced)));
+                }
                 float tm = static_cast<float> (m), ts = static_cast<float> (s);
                 tone.process (tm, ts);
                 m = tm;
@@ -151,9 +198,22 @@ public:
             const auto reduction = std::max (level.reductionDb (0), level.reductionDb (1))
                                  + std::max (peak.reductionDb (0), peak.reductionDb (1));
             averageReduction = reduction + makeupCoefficient * (averageReduction - reduction);
+            // Dynamic: the makeup holds on to the reduction of the loud passages (1 s up, 15 s down),
+            // as an engineer sets it: loud parts come back to where they were and quiet ones come up.
+            heldReduction = reduction + (reduction > heldReduction ? heldUp : heldDown) * (heldReduction - reduction);
             const auto target = targetMakeup();
             makeup = target + gainCoefficient * (makeup - target);
             const auto gain = dyn::fromDb (makeup);
+
+            // Weight and Air (Dynamic): first-order shelves, x + (g - 1) * band. At g = 1 exactly x.
+            weightGain = glide (weightGain, targetWeight());
+            airGain = glide (airGain, targetAir());
+            {
+                const auto lowM = weightFilters[0].processLowPass (m), lowS = weightFilters[1].processLowPass (s);
+                const auto highM = m - airFilters[0].processLowPass (m), highS = s - airFilters[1].processLowPass (s);
+                m += (weightGain - 1.0) * lowM + (airGain - 1.0) * highM;
+                s += (weightGain - 1.0) * lowS + (airGain - 1.0) * highS;
+            }
 
             if (settings.sidechainListen)
             {
@@ -202,7 +262,7 @@ private:
         BandSaturator::Settings b;
         const bool clean = t.tone == Tone::clean;
         b.character = static_cast<BandSaturator::Character> (clean ? 0 : static_cast<int> (t.tone) - 1);
-        b.driveDb = t.driveDb + driveOffsetDb;
+        b.driveDb = t.driveDb + (settings.dynamic ? dynamicDriveOffsetDb : driveOffsetDb);
         b.asymmetry = t.asymmetry;
         b.harmonicsOnly = false;
         b.mix = clean ? 0.0 : 1.0;
@@ -212,7 +272,16 @@ private:
         return b;
     }
 
-    double targetMakeup() const noexcept { return settings.autoMakeup ? averageReduction : settings.makeupDb; }
+    double targetMakeup() const noexcept
+    {
+        return ! settings.autoMakeup ? settings.makeupDb : settings.dynamic ? heldReduction : averageReduction;
+    }
+    double targetWeight() const noexcept { return settings.dynamic ? dyn::fromDb (weightMaxDb * std::clamp (settings.weight, 0.0, 1.0)) : 1.0; }
+    double targetAir() const noexcept { return settings.dynamic ? dyn::fromDb (airMaxDb * std::clamp (settings.air, 0.0, 1.0)) : 1.0; }
+    double glide (double value, double target) const noexcept
+    {
+        return std::abs (target - value) < 1.0e-9 ? target : target + gainCoefficient * (value - target);
+    }
 
     void clearMeters() noexcept
     {
@@ -220,7 +289,8 @@ private:
     }
 
     double rate = 48000.0, makeupCoefficient = 0.0, gainCoefficient = 0.0;
-    double averageReduction = 0.0, makeup = 0.0;
+    double averageReduction = 0.0, heldReduction = 0.0, heldUp = 0.0, heldDown = 0.0, makeup = 0.0, weightGain = 1.0, airGain = 1.0;
+    std::array<AnalogSaturator::OnePole, 2> weightFilters {}, airFilters {};
     Settings settings;
     LevelStage level;
     PeakStage peak;
