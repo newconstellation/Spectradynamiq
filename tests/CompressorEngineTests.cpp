@@ -169,3 +169,110 @@ TEST (CompressorEngine, MetersReportEachStage)
     EXPECT_GT (m.peak, 0.1);
     EXPECT_DOUBLE_EQ (e.takeMeters().level, 0.0);
 }
+
+namespace
+{
+    /** Harmonic energy re the fundamental (dB) of a 750 Hz sine through the engine. */
+    double distortionOf (const CompressorEngine::Settings& s, double amp)
+    {
+        CompressorEngine e;
+        e.prepare (fs, 1);
+        e.setSettings (s);
+        e.snap();
+        const int n = 4 * 48000;
+        std::vector<float> m ((size_t) n), sd ((size_t) n, 0.0f);
+        for (int i = 0; i < n; ++i)
+            m[(size_t) i] = (float) (amp * std::sin (2.0 * std::numbers::pi * 750.0 * i / fs));
+        for (int i = 0; i < n; i += 256)
+            e.process (m.data() + i, sd.data() + i, 256);
+        const int N = 4096, start = n - N;
+        double fund = 0, rest = 0;
+        for (int h = 1; h <= 9; ++h)
+        {
+            double re = 0, im = 0;
+            for (int i = 0; i < N; ++i)
+            {
+                re += m[(size_t) (start + i)] * std::cos (2.0 * std::numbers::pi * 64 * h * i / N);
+                im += m[(size_t) (start + i)] * std::sin (2.0 * std::numbers::pi * 64 * h * i / N);
+            }
+            (h == 1 ? fund : rest) += re * re + im * im;
+        }
+        return 10.0 * std::log10 ((rest + 1e-30) / fund);
+    }
+}
+
+TEST (CompressorEngine, DynamicColourGrowsWithTheReduction)
+{
+    auto s = neutral();
+    s.level.on = true;
+    s.level.thresholdDb = -24.0;
+    s.level.ratio = 3.0;
+    s.tone1.tone = CompressorEngine::Tone::tube;
+    s.tone1.driveDb = 12.0;
+
+    // Classic: the tone sits after the compressor, so compressing takes colour away.
+    const auto classic = distortionOf (s, 0.7);
+    s.dynamic = true;
+    const auto dynamic = distortionOf (s, 0.7);
+    EXPECT_GT (dynamic, classic + 6.0);
+
+    // Dynamic: a loud passage (more reduction) carries more colour than a quiet one.
+    EXPECT_GT (dynamic, distortionOf (s, 0.05) + 6.0);
+}
+
+TEST (CompressorEngine, WeightAndAirAreShelvesInDynamicOnly)
+{
+    auto s = neutral();
+    s.weight = 1.0;
+    s.air = 1.0;
+    {
+        CompressorEngine e;
+        e.prepare (fs, 1);
+        e.setSettings (s);
+        e.snap();
+        EXPECT_NEAR (run (e, 0.1, 0.0, 1.0, 40.0).first, 0.0, 0.01);     // Classic: off
+    }
+    s.dynamic = true;
+    auto gainAt = [&s] (double freq)
+    {
+        CompressorEngine e;
+        e.prepare (fs, 1);
+        e.setSettings (s);
+        e.snap();
+        return run (e, 0.1, 0.0, 1.0, freq).first;
+    };
+    EXPECT_NEAR (gainAt (30.0), CompressorEngine::weightMaxDb, 0.5);
+    EXPECT_NEAR (gainAt (1000.0), 0.0, 0.35);
+    EXPECT_GT (gainAt (18000.0), CompressorEngine::airMaxDb - 1.0);
+}
+
+TEST (CompressorEngine, DynamicNeutralIsStillADelayOnly)
+{
+    auto s = neutral();
+    s.dynamic = true;
+    CompressorEngine e;
+    e.prepare (fs, 1);
+    e.setSettings (s);
+    e.snap();
+    std::vector<float> m (1024, 0.0f), sd (1024, 0.0f);
+    m[100] = 0.5f;
+    e.process (m.data(), sd.data(), 1024);
+    const int lat = CompressorEngine::latency (1);
+    for (int i = 0; i < 1024; ++i)
+        EXPECT_NEAR (m[(size_t) i], i == 100 + lat ? 0.5f : 0.0f, 1e-6) << i;
+}
+
+TEST (CompressorEngine, DynamicMakeupBringsLoudPassagesBackToLevel)
+{
+    auto s = neutral();
+    s.level.on = true;
+    s.level.thresholdDb = -20.0;
+    s.level.ratio = 3.0;
+    s.autoMakeup = true;
+    s.dynamic = true;
+    CompressorEngine e;
+    e.prepare (fs, 1);
+    e.setSettings (s);
+    EXPECT_NEAR (run (e, 0.5, 0.0, 12.0).first, 0.0, 1.0);    // the loud passage is back where it was
+    EXPECT_GT (run (e, 0.02, 0.0, 2.0).first, 4.0);           // a quiet one after it comes up with the held makeup
+}

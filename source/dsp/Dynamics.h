@@ -23,18 +23,32 @@ namespace dyn
         return seconds <= 0.0 ? 0.0 : std::exp (-1.0 / (seconds * rate));
     }
 
-    /** Downward gain computer: reduction in dB for a level x (dBFS), with a
-        quadratic soft knee of `knee` dB centred on the threshold. */
-    inline double reduction (double x, double threshold, double ratio, double knee) noexcept
+    /** dB over the threshold, through a quadratic soft knee of `knee` dB
+        centred on it. */
+    inline double overshoot (double x, double threshold, double knee) noexcept
     {
         const auto over = x - threshold;
-        const auto slope = 1.0 - 1.0 / std::max (1.0, ratio);
         if (knee > 0.0 && over > -0.5 * knee && over < 0.5 * knee)
         {
             const auto t = over + 0.5 * knee;
-            return slope * t * t / (2.0 * knee);
+            return t * t / (2.0 * knee);
         }
-        return over <= 0.0 ? 0.0 : slope * over;
+        return over <= 0.0 ? 0.0 : over;
+    }
+
+    /** Downward gain computer (feed-forward): reduction in dB for an input
+        level x (dBFS). */
+    inline double reduction (double x, double threshold, double ratio, double knee) noexcept
+    {
+        return (1.0 - 1.0 / std::max (1.0, ratio)) * overshoot (x, threshold, knee);
+    }
+
+    /** Feedback gain computer: reduction in dB from the stage's own output
+        level y. A slope of (ratio - 1) on the output settles to the same
+        ratio on the input: y - T = (x - T) / ratio. */
+    inline double feedbackReduction (double y, double threshold, double ratio, double knee) noexcept
+    {
+        return (std::max (1.0, ratio) - 1.0) * overshoot (y, threshold, knee);
     }
 
     /** Upward gain computer: lift in dB for a level x below `below`, with an
@@ -118,7 +132,18 @@ public:
         Release release = Release::program;
         double belowDb = -30.0, upRatio = 1.0, rangeDb = 6.0, floorDb = -60.0;   // upRatio 1 = upward off
         double sidechainHz = 20.0;
+        /** Feedback detection: the detector listens to the stage's own
+            output, as classic levelling amplifiers do. The grip eases in and
+            follows the programme more; the ratio still means what it says. */
+        bool feedback = false;
+        /** Two-stage Program release: a slow part (500 ms up, 2 s down)
+            carries the average level, and a fast part (12 ms up, 90 ms
+            down) takes what stands above it and lets go at once. Loud hits
+            are held without the whole mix ducking after them, so the gain
+            moves with the music instead of riding slowly behind it. */
+        bool twoStage = false;
     };
+    static constexpr double slowUp = 0.5, slowDown = 2.0, quickUp = 0.012, quickDown = 0.09;
 
     static constexpr double kneeDb = 8.0, rmsSeconds = 0.01;
     static constexpr double attackFast = 0.012, attackSlow = 0.032;
@@ -167,18 +192,42 @@ public:
             c.meanSquare = d * d + rmsCoefficient * (c.meanSquare - d * d);
             const auto level = dyn::toDb (std::sqrt (2.0 * c.meanSquare));   // a sine reads its peak
 
-            const auto target = settings.on ? dyn::reduction (level, settings.thresholdDb, settings.ratio, kneeDb) : 0.0;
+            double target = 0.0;
+            if (settings.on && settings.feedback)
+            {
+                // The output's level: the detector's level less the reduction in
+                // use. One loop, no second lag, so it cannot overshoot; the
+                // loop makes the attack and release quicker as the ratio rises,
+                // as feedback levellers do.
+                target = dyn::feedbackReduction (level - c.reduction, settings.thresholdDb, settings.ratio, kneeDb);
+            }
+            else if (settings.on)
+            {
+                target = dyn::reduction (level, settings.thresholdDb, settings.ratio, kneeDb);
+            }
             const auto held = target > sustainedAboveDb ? 1.0 : 0.0;
             c.sustained = held + sustainCoefficient * (c.sustained - held);
 
-            double release;
-            if (settings.release == Release::program)
-                release = programFast + (programSlow - programFast) * c.sustained;
+            if (settings.twoStage && settings.release == Release::program)
+            {
+                c.slow = target + dyn::coefficient (target > c.slow ? slowUp : slowDown, rate) * (c.slow - target);
+                const auto above = std::max (0.0, target - c.slow);
+                c.quick = above + dyn::coefficient (above > c.quick ? quickUp : quickDown, rate) * (c.quick - above);
+                c.reduction = c.slow + c.quick;
+            }
             else
-                release = fixedRelease[(size_t) settings.release];
-            const auto attack = attackFast + (attackSlow - attackFast) * c.sustained;
-            const auto k = dyn::coefficient (target > c.reduction ? attack : release, rate);
-            c.reduction = target + k * (c.reduction - target);
+            {
+                double release;
+                if (settings.release == Release::program)
+                    release = programFast + (programSlow - programFast) * c.sustained;
+                else
+                    release = fixedRelease[(size_t) settings.release];
+                const auto attack = attackFast + (attackSlow - attackFast) * c.sustained;
+                const auto k = dyn::coefficient (target > c.reduction ? attack : release, rate);
+                c.reduction = target + k * (c.reduction - target);
+                c.slow = c.reduction;
+                c.quick = 0.0;
+            }
 
             if (settings.on && settings.upRatio > 1.0)
             {
@@ -211,7 +260,7 @@ public:
 private:
     struct Channel
     {
-        double meanSquare = 0.0, sustained = 0.0, reduction = 0.0, lift = 0.0;
+        double meanSquare = 0.0, sustained = 0.0, reduction = 0.0, slow = 0.0, quick = 0.0, lift = 0.0;
         bool holding = false;
     };
 

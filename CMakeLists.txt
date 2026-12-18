@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SPECTRA_DYNAMIQ VERSION 0.0.1 LANGUAGES C CXX)
+project(SPECTRA_DYNAMIQ VERSION 0.0.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -108,5 +108,10 @@ if(SH_BUILD_TESTS)
         target_link_libraries(dmq_plugin_tests PRIVATE SpectraDynamiq dmq_dsp juce::juce_audio_utils juce::juce_dsp GTest::gtest_main)
         target_include_directories(dmq_plugin_tests PRIVATE source)
         gtest_discover_tests(dmq_plugin_tests DISCOVERY_TIMEOUT 60 DISCOVERY_MODE PRE_TEST)
+
+        # Offline render and measurement tool (not run by ctest).
+        add_executable(dmq_render tests/Render.cpp)
+        target_link_libraries(dmq_render PRIVATE SpectraDynamiq dmq_dsp juce::juce_audio_utils juce::juce_dsp)
+        target_include_directories(dmq_render PRIVATE source)
     endif()
 endif()
