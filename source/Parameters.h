@@ -51,9 +51,8 @@ namespace ids
     inline constexpr auto mix          = "mix";
     inline constexpr auto outputGain   = "out_gain";
     inline constexpr auto oversampling = "os";
-    inline constexpr auto engine       = "engine";   // voicing: Classic (v0.0.1) or Dynamic
-    inline constexpr auto weight       = "weight";   // Dynamic: low shelf, 0..100 %
-    inline constexpr auto air          = "air";      // Dynamic: high shelf, 0..100 %
+    inline constexpr auto weight       = "weight";   // low shelf, 0..100 %
+    inline constexpr auto air          = "air";      // high shelf, 0..100 %
     inline constexpr auto bypass       = "bypass";
 }
 

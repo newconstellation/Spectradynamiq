@@ -24,9 +24,9 @@ namespace dmq::dsp
       latency never changes.
     - Makeup: manual, or Auto: follows the average downward reduction (3 s),
       not the upward lift, so lift is heard as lift.
-    - Voicing (Settings::dynamic), for comparing by ear:
-      Classic is the v0.0.1 engine: feed-forward Level, a tone stage that
-      sits after the compressor at a fixed drive, 300 ms auto-gain.
+    - Voicing (Settings::dynamic). The plugin always runs Dynamic; off is the
+      v0.0.1 voicing (feed-forward Level, a tone stage at a fixed drive,
+      300 ms auto-gain), kept as a baseline for the tests and dmq_render.
       Dynamic: the Level stage detects on its own output (feedback); each
       tone stage is driven harder as its compressor works (the reduction is
       given back as drive, and a quarter more, up to +12 dB), so the colour
@@ -65,8 +65,8 @@ public:
         bool autoMakeup = true;
         double makeupDb = 0.0;
         bool sidechainListen = false;
-        bool dynamic = false;          // voicing: false = Classic (v0.0.1), true = Dynamic
-        double weight = 0.0, air = 0.0; // 0..1, Dynamic only
+        bool dynamic = false;          // the plugin sets true; false = the v0.0.1 voicing (test baseline)
+        double weight = 0.0, air = 0.0; // 0..1
     };
 
     /** The panel's Drive 0..24 dB maps to the saturator's -12..+12 dB: at 0 a

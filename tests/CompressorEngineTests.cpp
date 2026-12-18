@@ -210,7 +210,7 @@ TEST (CompressorEngine, DynamicColourGrowsWithTheReduction)
     s.tone1.tone = CompressorEngine::Tone::tube;
     s.tone1.driveDb = 12.0;
 
-    // Classic: the tone sits after the compressor, so compressing takes colour away.
+    // The v0.0.1 voicing: the tone sits after the compressor, so compressing takes colour away.
     const auto classic = distortionOf (s, 0.7);
     s.dynamic = true;
     const auto dynamic = distortionOf (s, 0.7);
@@ -230,7 +230,7 @@ TEST (CompressorEngine, WeightAndAirAreShelvesInDynamicOnly)
         e.prepare (fs, 1);
         e.setSettings (s);
         e.snap();
-        EXPECT_NEAR (run (e, 0.1, 0.0, 1.0, 40.0).first, 0.0, 0.01);     // Classic: off
+        EXPECT_NEAR (run (e, 0.1, 0.0, 1.0, 40.0).first, 0.0, 0.01);     // v0.0.1 voicing: off
     }
     s.dynamic = true;
     auto gainAt = [&s] (double freq)

@@ -49,14 +49,10 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
     AudioProcessorValueTreeState::ParameterLayout layout;
 
-    // Voicing, for comparing by ear: Classic is the v0.0.1 engine; Dynamic
-    // adds feedback levelling, colour that follows the compression, slower
-    // tone auto-gain, hotter Drive, and the Weight and Air shelves.
-    layout.add (std::make_unique<AudioParameterChoice> (pid (ids::engine), "Engine",
-        StringArray { "Classic (v0.0.1)", "Dynamic" }, 1));
-    layout.add (std::make_unique<AudioParameterFloat> (pid (ids::weight), "Weight (Dynamic)",
+    // Gentle shelves after the stages: lows at 90 Hz (up to +3 dB), highs at 9 kHz (up to +4 dB).
+    layout.add (std::make_unique<AudioParameterFloat> (pid (ids::weight), "Weight",
         NormalisableRange<float> (0.0f, 100.0f), 30.0f, percent()));
-    layout.add (std::make_unique<AudioParameterFloat> (pid (ids::air), "Air (Dynamic)",
+    layout.add (std::make_unique<AudioParameterFloat> (pid (ids::air), "Air",
         NormalisableRange<float> (0.0f, 100.0f), 30.0f, percent()));
 
     layout.add (std::make_unique<AudioParameterFloat> (pid (ids::inputGain), "Input",

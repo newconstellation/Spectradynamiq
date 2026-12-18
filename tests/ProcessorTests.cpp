@@ -79,7 +79,7 @@ TEST_F (ProcessorTest, HasTheMockupsParameters)
     for (auto* id : { "in_gain", "s1_on", "s1_thr", "s1_ratio", "s1_rel", "s1_below", "s1_lift", "s1_range", "s1_floor",
                       "s1_char", "s1_drive", "s1_asym", "s1_ag", "s2_on", "s2_thr", "s2_ratio", "s2_atk", "s2_rel",
                       "s2_adapt", "s2_char", "s2_drive", "s2_asym", "s2_ag", "sc_hpf", "sc_listen", "link", "proc",
-                      "order", "makeup", "auto_mu", "mix", "out_gain", "os", "bypass", "engine", "weight", "air" })
+                      "order", "makeup", "auto_mu", "mix", "out_gain", "os", "bypass", "weight", "air" })
         EXPECT_NE (p.apvts.getParameter (id), nullptr) << id;
     // Every parameter is automatable, so the generic editor shows them all.
     for (auto* param : p.getParameters())

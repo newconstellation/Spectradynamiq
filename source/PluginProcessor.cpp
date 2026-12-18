@@ -154,7 +154,7 @@ void DynamiqProcessor::updateFromParameters() noexcept
     s.autoMakeup = on (ids::autoMakeup);
     s.makeupDb = value (ids::makeup);
     s.sidechainListen = on (ids::sidechainListen);
-    s.dynamic = choice (ids::engine) == 1;
+    s.dynamic = true;   // the v0.0.2 voicing; the v0.0.1 one stays in the engine only as a test baseline
     s.weight = value (ids::weight) / 100.0;
     s.air = value (ids::air) / 100.0;
     engine.setSettings (s);
