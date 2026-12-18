@@ -339,3 +339,39 @@ TEST (PeakStage, ChannelOffsetMovesOnlyTheSecondThreshold)
     EXPECT_NEAR (st.reductionDb (0), 10.2, 0.4);
     EXPECT_NEAR (st.reductionDb (1), 1.3, 0.4);
 }
+
+TEST (LevelStage, SidechainHighPassRetunesWhenTheRateChanges)
+{
+    // Changing oversampling re-prepares the stage at a new rate with the same
+    // HPF setting; the filter must stay at 90 Hz, not slide up with the rate.
+    auto reductionAt = [] (double rate, bool preparedAt48kFirst)
+    {
+        LevelStage st;
+        LevelStage::Settings s;
+        s.thresholdDb = -20.0;
+        s.ratio = 3.0;
+        s.sidechainHz = 90.0;
+        if (preparedAt48kFirst)
+        {
+            st.prepare (48000.0);
+            st.setSettings (s);
+        }
+        st.prepare (rate);
+        st.setSettings (s);
+        double g = 0.0;
+        const int n = (int) (3.0 * rate);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto x = 0.5 * std::sin (2.0 * std::numbers::pi * 110.0 * i / rate);
+            g = st.process (x, x)[0];
+        }
+        return g;
+    };
+    const auto at48 = reductionAt (48000.0, false);
+    EXPECT_LT (at48, -2.0);   // a 110 Hz tone still drives it through a 90 Hz HPF
+    for (double rate : { 96000.0, 192000.0 })
+    {
+        EXPECT_NEAR (reductionAt (rate, true), at48, 0.3) << rate;
+        EXPECT_NEAR (reductionAt (rate, false), at48, 0.3) << rate;
+    }
+}
