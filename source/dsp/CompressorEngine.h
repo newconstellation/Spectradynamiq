@@ -60,6 +60,8 @@ public:
         PeakStage::Settings peak;
         ToneSettings tone1, tone2;
         Processing processing = Processing::stereo;
+        /** Mid/Side only: the Side threshold relative to the Mid's, per stage. */
+        double levelSideOffsetDb = 0.0, peakSideOffsetDb = 0.0;
         Order order = Order::levelFirst;
         double link = 1.0;
         bool autoMakeup = true;
@@ -131,8 +133,12 @@ public:
         auto l = s.level;
         l.feedback = s.dynamic;
         l.twoStage = s.dynamic;
+        const bool midSide = s.processing == Processing::midSide;
+        l.channel1OffsetDb = midSide ? s.levelSideOffsetDb : 0.0;
         level.setSettings (l);
-        peak.setSettings (s.peak);
+        auto p = s.peak;
+        p.channel1OffsetDb = midSide ? s.peakSideOffsetDb : 0.0;
+        peak.setSettings (p);
         tones[0].setSettings (toneSettings (s.tone1));
         tones[1].setSettings (toneSettings (s.tone2));
         for (auto& t : tones)

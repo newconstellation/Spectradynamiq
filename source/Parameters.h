@@ -21,6 +21,9 @@ namespace ids
     inline constexpr auto levelLift      = "s1_lift";    // upward amount, 0..100 % = 1:1..1:3
     inline constexpr auto levelRange     = "s1_range";   // most lift
     inline constexpr auto levelFloor     = "s1_floor";   // lift holds below this
+    inline constexpr auto levelKnee      = "s1_knee";
+    inline constexpr auto levelMaxGr     = "s1_max";     // most reduction; 24 = off
+    inline constexpr auto levelSide      = "s1_side";    // Mid/Side: Side threshold vs Mid, dB
     inline constexpr auto tone1          = "s1_char";
     inline constexpr auto drive1         = "s1_drive";
     inline constexpr auto asym1          = "s1_asym";
@@ -33,6 +36,9 @@ namespace ids
     inline constexpr auto peakAttack    = "s2_atk";
     inline constexpr auto peakRelease   = "s2_rel";
     inline constexpr auto peakAdapt     = "s2_adapt";
+    inline constexpr auto peakKnee      = "s2_knee";
+    inline constexpr auto peakMaxGr     = "s2_max";
+    inline constexpr auto peakSide      = "s2_side";
     inline constexpr auto tone2         = "s2_char";
     inline constexpr auto drive2        = "s2_drive";
     inline constexpr auto asym2         = "s2_asym";

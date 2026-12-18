@@ -276,3 +276,30 @@ TEST (CompressorEngine, DynamicMakeupBringsLoudPassagesBackToLevel)
     EXPECT_NEAR (run (e, 0.5, 0.0, 12.0).first, 0.0, 1.0);    // the loud passage is back where it was
     EXPECT_GT (run (e, 0.02, 0.0, 2.0).first, 4.0);           // a quiet one after it comes up with the held makeup
 }
+
+TEST (CompressorEngine, SideThresholdAppliesInMidSideOnly)
+{
+    auto sideGain = [] (CompressorEngine::Processing proc, double sideOffset)
+    {
+        auto s = neutral();
+        s.peak.on = true;
+        s.peak.thresholdDb = -30.0;
+        s.peak.ratio = 10.0;
+        s.link = 0.0;
+        s.processing = proc;
+        s.peakSideOffsetDb = sideOffset;
+        CompressorEngine e;
+        e.prepare (fs, 1);
+        e.setSettings (s);
+        return run (e, 0.1, 0.1, 2.0);
+    };
+    using P = CompressorEngine::Processing;
+    const auto [mid0, side0] = sideGain (P::midSide, 0.0);
+    const auto [mid1, side1] = sideGain (P::midSide, 12.0);
+    EXPECT_NEAR (mid1, mid0, 0.1);           // the Mid is unchanged
+    EXPECT_GT (side1, side0 + 8.0);          // the Side is compressed 12 dB later
+    const auto [l0, r0] = sideGain (P::stereo, 0.0);
+    const auto [l1, r1] = sideGain (P::stereo, 12.0);
+    EXPECT_NEAR (l1, l0, 0.01);              // Stereo ignores it
+    EXPECT_NEAR (r1, r0, 0.01);
+}

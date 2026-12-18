@@ -29,6 +29,25 @@ namespace
     AudioParameterFloatAttributes percent() { return withText ("%", [] (float v) { return String (roundToInt (v)); }); }
     AudioParameterFloatAttributes ratio() { return withText (":1", [] (float v) { return String (v, v < 10.0f ? 1 : 0); }); }
 
+    AudioParameterFloatAttributes signedDb()
+    {
+        return withText ("dB", [] (float v) { return (v > 0.05f ? "+" : "") + String (v, 1); });
+    }
+
+    /** Knee, Max GR and Side threshold, the same on both stages. */
+    void addMastering (AudioProcessorParameterGroup& g, const String& stage, const char* knee, const char* maxGr,
+                       const char* side, float kneeMax, float kneeDefault)
+    {
+        g.addChild (std::make_unique<AudioParameterFloat> (pid (knee), stage + " Knee",
+            NormalisableRange<float> (0.0f, kneeMax), kneeDefault, db()));
+        g.addChild (std::make_unique<AudioParameterFloat> (pid (maxGr), stage + " Max GR",
+            skewed (1.0f, 24.0f, 6.0f), 24.0f,
+            withText ("dB", [] (float v) { return v >= 23.95f ? String ("Off") : String (v, 1); })));
+        // Continuous so 0 is exact.
+        g.addChild (std::make_unique<AudioParameterFloat> (pid (side), stage + " Side Threshold",
+            NormalisableRange<float> (-12.0f, 12.0f), 0.0f, signedDb()));
+    }
+
     const StringArray toneNames { "Clean", "Tape", "Tube", "Iron", "Clip" };
 
     void addTone (AudioProcessorParameterGroup& g, const String& stage, const char* tone, const char* drive,
@@ -76,6 +95,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             NormalisableRange<float> (1.0f, 12.0f), 6.0f, db()));
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::levelFloor), "Upward Floor",
             NormalisableRange<float> (-80.0f, -30.0f), -60.0f, db()));
+        addMastering (*g, "Level", ids::levelKnee, ids::levelMaxGr, ids::levelSide, 18.0f, 8.0f);
         addTone (*g, "Level", ids::tone1, ids::drive1, ids::asym1, ids::autoGain1, 1);   // Tape
         layout.add (std::move (g));
     }
@@ -91,6 +111,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         g->addChild (std::make_unique<AudioParameterFloat> (pid (ids::peakRelease), "Peak Release",
             skewed (20.0f, 1000.0f, 150.0f), 150.0f, ms()));
         g->addChild (std::make_unique<AudioParameterBool> (pid (ids::peakAdapt), "Peak Adapt Release", true));
+        addMastering (*g, "Peak", ids::peakKnee, ids::peakMaxGr, ids::peakSide, 12.0f, 3.0f);
         addTone (*g, "Peak", ids::tone2, ids::drive2, ids::asym2, ids::autoGain2, 0);
         layout.add (std::move (g));
     }
