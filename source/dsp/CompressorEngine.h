@@ -96,6 +96,8 @@ public:
         for (auto& f : airFilters)
             f.setCoefficients (airHz, rate);
         makeupCoefficient = dyn::coefficient (autoMakeupSeconds, rate);
+        peakRelease = dyn::coefficient (3.0, rate);
+        allowedCoefficient = dyn::coefficient (0.5, rate);
         heldUp = dyn::coefficient (1.0, rate);
         heldDown = dyn::coefficient (15.0, rate);
         gainCoefficient = dyn::coefficient (0.02, rate);
@@ -116,6 +118,7 @@ public:
         for (auto& f : airFilters)
             f.reset();
         averageReduction = heldReduction = 0.0;
+        inputPeak = outputPeak = allowedMakeup = 0.0;
         makeup = targetMakeup();
         weightGain = targetWeight();
         airGain = targetAir();
@@ -157,6 +160,8 @@ public:
         for (int i = 0; i < numSamples; ++i)
         {
             double m = mid[i], s = side != nullptr ? side[i] : 0.0;
+            // The input's peak level (Left/Right), held for 3 s: the auto makeup never lifts peaks past it.
+            inputPeak = std::max (std::max (std::abs (m + s), std::abs (m - s)), inputPeak * peakRelease);
             double listen[2] { 0.0, 0.0 };
             if (settings.sidechainListen)
             {
@@ -194,17 +199,6 @@ public:
                 s = ts;
             }
 
-            // Auto makeup follows the average downward reduction, not the lift.
-            const auto reduction = std::max (level.reductionDb (0), level.reductionDb (1))
-                                 + std::max (peak.reductionDb (0), peak.reductionDb (1));
-            averageReduction = reduction + makeupCoefficient * (averageReduction - reduction);
-            // Dynamic: the makeup holds on to the reduction of the loud passages (1 s up, 15 s down),
-            // as an engineer sets it: loud parts come back to where they were and quiet ones come up.
-            heldReduction = reduction + (reduction > heldReduction ? heldUp : heldDown) * (heldReduction - reduction);
-            const auto target = targetMakeup();
-            makeup = target + gainCoefficient * (makeup - target);
-            const auto gain = dyn::fromDb (makeup);
-
             // Weight and Air (Dynamic): first-order shelves, x + (g - 1) * band. At g = 1 exactly x.
             weightGain = glide (weightGain, targetWeight());
             airGain = glide (airGain, targetAir());
@@ -214,6 +208,22 @@ public:
                 m += (weightGain - 1.0) * lowM + (airGain - 1.0) * highM;
                 s += (weightGain - 1.0) * lowS + (airGain - 1.0) * highS;
             }
+
+            // Auto makeup follows the average downward reduction, not the lift.
+            const auto reduction = std::max (level.reductionDb (0), level.reductionDb (1))
+                                 + std::max (peak.reductionDb (0), peak.reductionDb (1));
+            averageReduction = reduction + makeupCoefficient * (averageReduction - reduction);
+            // Dynamic: the makeup holds on to the reduction of the loud passages (1 s up, 15 s down),
+            // as an engineer sets it: loud parts come back to where they were and quiet ones come up.
+            heldReduction = reduction + (reduction > heldReduction ? heldUp : heldDown) * (heldReduction - reduction);
+            // ...and the same for the processed signal (shelves included) before makeup. Dynamic's makeup is capped so that
+            // the loudest peaks come back to where the input's were, never above (no surprise overs).
+            outputPeak = std::max (std::max (std::abs (m + s), std::abs (m - s)), outputPeak * peakRelease);
+            const auto room = inputPeak > 1.0e-5 && outputPeak > 1.0e-5 ? dyn::toDb (inputPeak / outputPeak) : 24.0;
+            allowedMakeup = room + allowedCoefficient * (allowedMakeup - room);
+            const auto target = targetMakeup();
+            makeup = target + gainCoefficient * (makeup - target);
+            const auto gain = dyn::fromDb (makeup);
 
             if (settings.sidechainListen)
             {
@@ -274,7 +284,9 @@ private:
 
     double targetMakeup() const noexcept
     {
-        return ! settings.autoMakeup ? settings.makeupDb : settings.dynamic ? heldReduction : averageReduction;
+        if (! settings.autoMakeup)
+            return settings.makeupDb;
+        return settings.dynamic ? std::clamp (std::min (heldReduction, allowedMakeup), 0.0, 24.0) : averageReduction;
     }
     double targetWeight() const noexcept { return settings.dynamic ? dyn::fromDb (weightMaxDb * std::clamp (settings.weight, 0.0, 1.0)) : 1.0; }
     double targetAir() const noexcept { return settings.dynamic ? dyn::fromDb (airMaxDb * std::clamp (settings.air, 0.0, 1.0)) : 1.0; }
@@ -289,7 +301,8 @@ private:
     }
 
     double rate = 48000.0, makeupCoefficient = 0.0, gainCoefficient = 0.0;
-    double averageReduction = 0.0, heldReduction = 0.0, heldUp = 0.0, heldDown = 0.0, makeup = 0.0, weightGain = 1.0, airGain = 1.0;
+    double averageReduction = 0.0, heldReduction = 0.0, heldUp = 0.0, heldDown = 0.0, makeup = 0.0,
+           inputPeak = 0.0, outputPeak = 0.0, allowedMakeup = 0.0, peakRelease = 0.0, allowedCoefficient = 0.0, weightGain = 1.0, airGain = 1.0;
     std::array<AnalogSaturator::OnePole, 2> weightFilters {}, airFilters {};
     Settings settings;
     LevelStage level;
