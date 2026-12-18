@@ -7,7 +7,7 @@ works as a clean mastering compressor or a coloured one.
 
 Part of the SPECTRA plugin family (HARMONIQ, TRANSMORPHIQ).
 
-## Status: test prototype (v0.0.2)
+## Status: test prototype (v0.0.3)
 
 The full engine with JUCE's generic parameter editor and a meter strip
 (input, Level and Peak gain reduction, upward lift, auto makeup, output).
@@ -36,7 +36,7 @@ out 1 dB quieter. v0.0.2 replaces that voicing:
   parts come up. It is capped by the room between the input's and the
   processed signal's recent peaks, so on dense, already limited material it
   stays about loudness-matched instead of pushing peaks up. It is not a
-  limiter: peaks can still land 1 to 2 dB above the input's.
+  limiter: peaks can still land 1 to 2 dB above the input's. (v0.0.3)
 - **Weight** and **Air**: first-order shelves after the stages (90 Hz up to
   +3 dB, 9 kHz up to +4 dB), default 30 %.
 - New defaults: Peak attack 15 ms and ratio 3:1, sidechain HPF 90 Hz, Level
