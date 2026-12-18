@@ -33,7 +33,10 @@ out 1 dB quieter. v0.0.2 replaces that voicing:
   lets the swell through. Drive starts 6 dB hotter.
 - **Auto makeup holds the loud passages' reduction** (1 s up, 15 s down), as
   an engineer would set it: loud parts return to where they were, quiet
-  parts come up.
+  parts come up. It is capped by the room between the input's and the
+  processed signal's recent peaks, so on dense, already limited material it
+  stays about loudness-matched instead of pushing peaks up. It is not a
+  limiter: peaks can still land 1 to 2 dB above the input's.
 - **Weight** and **Air**: first-order shelves after the stages (90 Hz up to
   +3 dB, 9 kHz up to +4 dB), default 30 %.
 - New defaults: Peak attack 15 ms and ratio 3:1, sidechain HPF 90 Hz, Level
@@ -65,8 +68,8 @@ then Mix against a latency-matched dry path, Output, Bypass.
   Asymmetry odd/even, per-stage Auto-gain.
 - **Sidechain HPF** (off to 400 Hz, detectors only), **Listen** (hear the
   first stage's detector), **Link** 0 to 100 %, **Stereo or Mid/Side**.
-- **Makeup**: manual, or Auto, which follows the 3 s average downward
-  reduction and ignores the lift.
+- **Makeup**: manual, or Auto, which holds the loud passages' downward
+  reduction (capped by peak room, see above) and ignores the lift.
 
 Latency: the oversampler plus 2 samples per tone stage (4 at 1x, 2 when
 oversampled), constant whatever the settings.
