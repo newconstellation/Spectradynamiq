@@ -243,3 +243,99 @@ TEST (LevelStage, TwoStageLetsGoOfAHitWhileHoldingTheAverage)
     EXPECT_GT (after2, after1 + 1.0);                   // and well ahead of the single release
     EXPECT_LT (after1, bed1 - 2.0);                     // single slow release: still ducked
 }
+
+TEST (GainComputer, MaxGrCapsSmoothly)
+{
+    EXPECT_DOUBLE_EQ (dyn::limitReduction (30.0, dyn::maxOff), 30.0);     // off
+    EXPECT_DOUBLE_EQ (dyn::limitReduction (1.5, 3.0), 1.5);               // below the corner: untouched
+    EXPECT_DOUBLE_EQ (dyn::limitReduction (10.0, 3.0), 3.0);              // above it: the ceiling
+    double last = 0.0;
+    for (double r = 0.0; r < 6.0; r += 0.01)                              // continuous and never falls
+    {
+        const auto y = dyn::limitReduction (r, 3.0);
+        EXPECT_GE (y, last - 1e-12);
+        EXPECT_LT (y - last, 0.0101);
+        last = y;
+    }
+}
+
+TEST (LevelStage, MaxGrHoldsTheReductionDown)
+{
+    for (bool feedback : { false, true })
+    {
+        LevelStage st;
+        st.prepare (fs);
+        LevelStage::Settings s;
+        s.thresholdDb = -30.0;
+        s.ratio = 6.0;
+        s.maxReductionDb = 3.0;
+        s.feedback = feedback;
+        s.twoStage = feedback;
+        st.setSettings (s);
+        EXPECT_NEAR (settle (st, 1.0, 4.0), -3.0, 0.05) << feedback;
+    }
+}
+
+TEST (PeakStage, MaxGrHoldsTheReductionDown)
+{
+    PeakStage st;
+    st.prepare (fs);
+    PeakStage::Settings s;
+    s.thresholdDb = -30.0;
+    s.ratio = 20.0;
+    s.maxReductionDb = 4.0;
+    st.setSettings (s);
+    settle (st, 1.0, 1.0);
+    EXPECT_LE (st.reductionDb (0), 4.0 + 1e-9);
+    EXPECT_GT (st.reductionDb (0), 3.5);
+}
+
+TEST (PeakStage, KneeSoftensTheThreshold)
+{
+    auto atThreshold = [] (double knee)
+    {
+        PeakStage st;
+        st.prepare (fs);
+        PeakStage::Settings s;
+        s.thresholdDb = -6.0;   // a 0.5 peak sine sits right on it
+        s.ratio = 4.0;
+        s.kneeDb = knee;
+        st.setSettings (s);
+        settle (st, 0.5, 0.5);
+        return st.reductionDb (0);
+    };
+    EXPECT_LT (atThreshold (0.0), 0.05);   // hard knee: nothing yet at the threshold
+    EXPECT_GT (atThreshold (12.0), 0.8);   // 12 dB knee: already working
+}
+
+TEST (LevelStage, KneeSoftensTheThreshold)
+{
+    auto atThreshold = [] (double knee)
+    {
+        LevelStage st;
+        st.prepare (fs);
+        LevelStage::Settings s;
+        s.thresholdDb = -6.0;
+        s.ratio = 4.0;
+        s.kneeDb = knee;
+        st.setSettings (s);
+        return -settle (st, 0.5, 3.0);
+    };
+    EXPECT_LT (atThreshold (0.0), 0.15);
+    EXPECT_GT (atThreshold (18.0), 1.5);
+}
+
+TEST (PeakStage, ChannelOffsetMovesOnlyTheSecondThreshold)
+{
+    PeakStage st;
+    st.prepare (fs);
+    PeakStage::Settings s;
+    s.thresholdDb = -20.0;
+    s.ratio = 4.0;
+    s.channel1OffsetDb = 12.0;
+    st.setSettings (s);
+    settle (st, 0.5, 1.0);   // -6 dB: 14 over on channel 0, 2 over on channel 1
+    // Static curve: 10.5 and 1.5 dB; the peak detector rides the waveform, so a little less.
+    EXPECT_NEAR (st.reductionDb (0), 10.2, 0.4);
+    EXPECT_NEAR (st.reductionDb (1), 1.3, 0.4);
+}

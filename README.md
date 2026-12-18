@@ -7,12 +7,25 @@ works as a clean mastering compressor or a coloured one.
 
 Part of the SPECTRA plugin family (HARMONIQ, TRANSMORPHIQ).
 
-## Status: test prototype (v0.0.3)
+## Status: test prototype (v0.0.4)
 
 The full engine with JUCE's generic parameter editor and a meter strip
 (input, Level and Peak gain reduction, upward lift, auto makeup, output).
 The designed panel follows the mockup later. Not in this build yet: presets
 and A/B, external sidechain input, Delta listen.
+
+### What changed in v0.0.4
+
+Three mastering controls on each stage. Their defaults leave the sound
+exactly as v0.0.3.
+
+- **Knee**: Level 0 to 18 dB (default 8), Peak 0 to 12 dB (default 3).
+- **Max GR**: the most the stage may take off, 1 to 24 dB (24 = Off), with
+  a 1 dB soft corner. Keeps a loud chorus from being pulled down more than
+  you set.
+- **Side Threshold** (Mid/Side only): the Side's threshold relative to the
+  Mid's, -12 to +12 dB. Positive leaves the Side freer (wider loud
+  passages), negative holds it tighter. Ignored in Stereo.
 
 ### What changed in v0.0.2
 
@@ -54,20 +67,22 @@ Input gain, then (oversampled 1x/2x/4x, default 2x):
 
 then Mix against a latency-matched dry path, Output, Bypass.
 
-- **1 Level**: RMS detector, 8 dB soft knee, 12 to 32 ms program-dependent
+- **1 Level**: RMS detector, soft knee (Knee, default 8 dB), 12 to 32 ms program-dependent
   attack; Release Fast 80 ms / Medium 300 ms / Slow 1.2 s / Program (70 ms
   after short peaks, stretching toward 1.7 s on sustained reduction).
   **Upward**: below *Below*, quiet material is lifted at 1:1 to 1:3 (*Lift*),
   by at most *Range*; under *Floor* the lift holds instead of chasing noise.
   Lift 0 is off.
-- **2 Peak**: peak detector, 3 dB knee, Attack 0.1 to 50 ms, Release 20 to
+- **2 Peak**: peak detector, soft knee (Knee, default 3 dB), Attack 0.1 to 50 ms, Release 20 to
   1000 ms. **Adapt release** shortens the release to 0.35x right after a
   transient and lengthens it to 1.4x on sustained material.
 - **Tone** after each stage: Clean (no colour at all), Tape, Tube, Iron, Clip
   (the TRANSMORPHIQ saturator with second-order ADAA), Drive 0 to 24 dB,
   Asymmetry odd/even, per-stage Auto-gain.
 - **Sidechain HPF** (off to 400 Hz, detectors only), **Listen** (hear the
-  first stage's detector), **Link** 0 to 100 %, **Stereo or Mid/Side**.
+  first stage's detector), **Link** 0 to 100 %, **Stereo or Mid/Side**
+  (with a per-stage Side Threshold offset).
+- **Max GR** per stage caps that stage's reduction.
 - **Makeup**: manual, or Auto, which holds the loud passages' downward
   reduction (capped by peak room, see above) and ignores the lift.
 

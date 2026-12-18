@@ -127,6 +127,9 @@ void DynamiqProcessor::updateFromParameters() noexcept
     s.level.rangeDb = value (ids::levelRange);
     s.level.floorDb = value (ids::levelFloor);
     s.level.sidechainHz = hpf;
+    s.level.kneeDb = value (ids::levelKnee);
+    s.level.maxReductionDb = value (ids::levelMaxGr);
+    s.levelSideOffsetDb = value (ids::levelSide);
 
     s.peak.on = on (ids::peakOn);
     s.peak.thresholdDb = value (ids::peakThreshold);
@@ -135,6 +138,9 @@ void DynamiqProcessor::updateFromParameters() noexcept
     s.peak.releaseMs = value (ids::peakRelease);
     s.peak.adaptive = on (ids::peakAdapt);
     s.peak.sidechainHz = hpf;
+    s.peak.kneeDb = value (ids::peakKnee);
+    s.peak.maxReductionDb = value (ids::peakMaxGr);
+    s.peakSideOffsetDb = value (ids::peakSide);
 
     auto tone = [this] (const char* t, const char* d, const char* a, const char* g)
     {

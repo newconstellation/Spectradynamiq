@@ -51,6 +51,22 @@ namespace dyn
         return (std::max (1.0, ratio) - 1.0) * overshoot (y, threshold, knee);
     }
 
+    /** Max GR: a stage never takes off more than `maxDb`. At or above
+        `maxOff` it is off. A 1 dB soft corner so the ceiling does not click. */
+    inline constexpr double maxOff = 24.0;
+    inline double limitReduction (double r, double maxDb) noexcept
+    {
+        if (maxDb >= maxOff)
+            return r;
+        constexpr double corner = 1.0;
+        if (r <= maxDb - corner)
+            return r;
+        if (r >= maxDb + corner)
+            return maxDb;
+        const auto t = r - (maxDb - corner);   // 0..2 corner: quadratic blend from slope 1 to slope 0
+        return maxDb - corner + t - t * t / (4.0 * corner);
+    }
+
     /** Upward gain computer: lift in dB for a level x below `below`, with an
         upward ratio of 1:ratio, capped at `range` dB. */
     inline double lift (double x, double below, double ratio, double range) noexcept
@@ -109,7 +125,7 @@ namespace dyn
 
 /** Stage 1, Level: a smooth, program-dependent leveller.
 
-    RMS detector (10 ms), an 8 dB soft knee, an attack that softens from
+    RMS detector (10 ms), a soft knee (8 dB by default), an attack that softens from
     12 ms to 32 ms as the reduction becomes sustained, and a release that is
     Fast (80 ms), Medium (300 ms), Slow (1.2 s) or Program: 70 ms after short
     peaks, stretching towards 1.7 s while the reduction has been held for a
@@ -132,6 +148,11 @@ public:
         Release release = Release::program;
         double belowDb = -30.0, upRatio = 1.0, rangeDb = 6.0, floorDb = -60.0;   // upRatio 1 = upward off
         double sidechainHz = 20.0;
+        double kneeDb = 8.0;
+        double maxReductionDb = dyn::maxOff;   // Max GR; maxOff = no limit
+        /** Added to the threshold on the second channel only. The engine sets
+            it to the Side offset in Mid/Side and to 0 in Stereo. */
+        double channel1OffsetDb = 0.0;
         /** Feedback detection: the detector listens to the stage's own
             output, as classic levelling amplifiers do. The grip eases in and
             follows the programme more; the ratio still means what it says. */
@@ -145,7 +166,7 @@ public:
     };
     static constexpr double slowUp = 0.5, slowDown = 2.0, quickUp = 0.012, quickDown = 0.09;
 
-    static constexpr double kneeDb = 8.0, rmsSeconds = 0.01;
+    static constexpr double defaultKneeDb = 8.0, rmsSeconds = 0.01;
     static constexpr double attackFast = 0.012, attackSlow = 0.032;
     static constexpr double sustainSeconds = 1.5, sustainedAboveDb = 1.5;
     static constexpr double programFast = 0.07, programSlow = 1.7;
@@ -192,6 +213,7 @@ public:
             c.meanSquare = d * d + rmsCoefficient * (c.meanSquare - d * d);
             const auto level = dyn::toDb (std::sqrt (2.0 * c.meanSquare));   // a sine reads its peak
 
+            const auto threshold = settings.thresholdDb + (ch == 1 ? settings.channel1OffsetDb : 0.0);
             double target = 0.0;
             if (settings.on && settings.feedback)
             {
@@ -199,12 +221,13 @@ public:
                 // use. One loop, no second lag, so it cannot overshoot; the
                 // loop makes the attack and release quicker as the ratio rises,
                 // as feedback levellers do.
-                target = dyn::feedbackReduction (level - c.reduction, settings.thresholdDb, settings.ratio, kneeDb);
+                target = dyn::feedbackReduction (level - c.reduction, threshold, settings.ratio, settings.kneeDb);
             }
             else if (settings.on)
             {
-                target = dyn::reduction (level, settings.thresholdDb, settings.ratio, kneeDb);
+                target = dyn::reduction (level, threshold, settings.ratio, settings.kneeDb);
             }
+            target = dyn::limitReduction (target, settings.maxReductionDb);
             const auto held = target > sustainedAboveDb ? 1.0 : 0.0;
             c.sustained = held + sustainCoefficient * (c.sustained - held);
 
@@ -213,7 +236,7 @@ public:
                 c.slow = target + dyn::coefficient (target > c.slow ? slowUp : slowDown, rate) * (c.slow - target);
                 const auto above = std::max (0.0, target - c.slow);
                 c.quick = above + dyn::coefficient (above > c.quick ? quickUp : quickDown, rate) * (c.quick - above);
-                c.reduction = c.slow + c.quick;
+                c.reduction = std::min (c.slow + c.quick, settings.maxReductionDb);   // the target is already limited
             }
             else
             {
@@ -273,7 +296,7 @@ private:
 
 /** Stage 2, Peak: a fast feed-forward compressor for peaks.
 
-    Peak detector, 3 dB soft knee, attack 0.1..50 ms and release 20..1000 ms
+    Peak detector, soft knee (3 dB by default), attack 0.1..50 ms and release 20..1000 ms
     on the gain. Adapt release: a transient detector (a fast envelope more
     than 6 dB over a slow one) shortens the release to 0.35x right after a
     transient, and lengthens it to 1.4x on sustained material, so the stage
@@ -287,9 +310,12 @@ public:
         double thresholdDb = -8.0, ratio = 4.0, attackMs = 3.0, releaseMs = 150.0;
         bool adaptive = false;
         double sidechainHz = 20.0;
+        double kneeDb = 3.0;
+        double maxReductionDb = dyn::maxOff;   // Max GR; maxOff = no limit
+        double channel1OffsetDb = 0.0;         // see LevelStage::Settings
     };
 
-    static constexpr double kneeDb = 3.0;
+    static constexpr double defaultKneeDb = 3.0;
     static constexpr double transientOverDb = 6.0, transientHold = 0.12;
     static constexpr double adaptShort = 0.35, adaptLong = 1.4;
 
@@ -335,7 +361,10 @@ public:
             c.slow = level + slowCoefficient * (c.slow - level);
             c.transient = std::max (c.transient * holdCoefficient, c.fast - c.slow > transientOverDb ? 1.0 : 0.0);
 
-            const auto target = settings.on ? dyn::reduction (level, settings.thresholdDb, settings.ratio, kneeDb) : 0.0;
+            const auto threshold = settings.thresholdDb + (ch == 1 ? settings.channel1OffsetDb : 0.0);
+            const auto target = settings.on ? dyn::limitReduction (dyn::reduction (level, threshold, settings.ratio, settings.kneeDb),
+                                                                   settings.maxReductionDb)
+                                            : 0.0;
             auto release = settings.releaseMs * 0.001;
             if (settings.adaptive)
                 release *= adaptLong - (adaptLong - adaptShort) * c.transient;
