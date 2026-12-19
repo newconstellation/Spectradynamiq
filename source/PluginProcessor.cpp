@@ -194,8 +194,17 @@ void DynamiqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         mixSmoothed.skip (n);
         for (int ch = 0; ch < numChannels; ++ch)
             dryDelay.process (ch, buffer.getWritePointer (ch), n);
-        storeMax (inPeak, peakOf (buffer.getReadPointer (0), n));
-        storeMax (outPeak, peakOf (buffer.getReadPointer (0), n));
+        float level = 0.0f;
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            const auto pk = peakOf (buffer.getReadPointer (ch), n);
+            storeMax (inCh[(size_t) ch], pk);
+            storeMax (outCh[(size_t) ch], pk);
+            level = juce::jmax (level, pk);
+        }
+        storeMax (inPeak, level);
+        storeMax (outPeak, level);
+        addHistory (n, level, level, {});
         return;
     }
     if (suspended)
@@ -206,30 +215,36 @@ void DynamiqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     const auto chunk = dryBuffer.getNumSamples();
-    for (int start = 0; start < buffer.getNumSamples(); start += chunk)
+    for (int start = 0; start < buffer.getNumSamples();)
     {
-        const auto n = juce::jmin (chunk, buffer.getNumSamples() - start);
+        // Pieces end on history steps, so each point holds its own 10 ms.
+        if (historyCountdown <= 0)
+            historyCountdown = juce::jmax (1, juce::roundToInt (historyStepSeconds * currentSampleRate));
+        const auto n = juce::jmin (chunk, buffer.getNumSamples() - start, historyCountdown);
         float* left = buffer.getWritePointer (0, start);
         float* right = stereo ? buffer.getWritePointer (1, start) : nullptr;
         for (int ch = 0; ch < numChannels; ++ch)
             dryBuffer.copyFrom (ch, 0, buffer, ch, start, n);
 
-        float inMax = 0.0f;
+        float inMax = 0.0f, inL = 0.0f, inR = 0.0f;
         for (int i = 0; i < n; ++i)
         {
             const auto g = inputGainSmoothed.getNextValue();
             left[i] *= g;
-            inMax = juce::jmax (inMax, std::abs (left[i]));
+            inL = juce::jmax (inL, std::abs (left[i]));
             if (stereo)
             {
                 right[i] *= g;
-                inMax = juce::jmax (inMax, std::abs (right[i]));
+                inR = juce::jmax (inR, std::abs (right[i]));
                 const auto l = left[i], r = right[i];
                 left[i] = 0.5f * (l + r);
                 right[i] = 0.5f * (l - r);
             }
         }
+        inMax = juce::jmax (inL, inR);
         storeMax (inPeak, inMax);
+        storeMax (inCh[0], inL);
+        storeMax (inCh[1], stereo ? inR : inL);
 
         processWet (left, right, n);
 
@@ -238,7 +253,7 @@ void DynamiqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const float* dryL = dryBuffer.getReadPointer (0);
         const float* dryR = stereo ? dryBuffer.getReadPointer (1) : nullptr;
 
-        float outMax = 0.0f;
+        float outL = 0.0f, outR = 0.0f;
         for (int i = 0; i < n; ++i)
         {
             const auto amount = mixSmoothed.getNextValue();
@@ -253,22 +268,63 @@ void DynamiqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 r = m - s;
             }
             left[i] = wet * (dryL[i] + amount * (l - dryL[i])) * out + dry * dryL[i];
-            outMax = juce::jmax (outMax, std::abs (left[i]));
+            outL = juce::jmax (outL, std::abs (left[i]));
             if (stereo)
             {
                 right[i] = wet * (dryR[i] + amount * (r - dryR[i])) * out + dry * dryR[i];
-                outMax = juce::jmax (outMax, std::abs (right[i]));
+                outR = juce::jmax (outR, std::abs (right[i]));
             }
         }
+        const auto outMax = juce::jmax (outL, outR);
         storeMax (outPeak, outMax);
-    }
+        storeMax (outCh[0], outL);
+        storeMax (outCh[1], stereo ? outR : outL);
 
-    const auto m = engine.takeMeters();
-    storeMax (levelMeter, (float) m.level);
-    storeMax (peakMeter, (float) m.peak);
-    storeMax (liftMeter, (float) m.lift);
-    makeupMeter.store ((float) m.makeup, std::memory_order_relaxed);
-    holdingMeter.store (m.holding, std::memory_order_relaxed);
+        const auto m = engine.takeMeters();
+        storeMax (levelMeter, (float) m.level);
+        storeMax (peakMeter, (float) m.peak);
+        storeMax (liftMeter, (float) m.lift);
+        for (size_t ch = 0; ch < 2; ++ch)
+        {
+            storeMax (levelCh[ch], (float) m.levelCh[ch]);
+            storeMax (peakCh[ch], (float) m.peakCh[ch]);
+        }
+        makeupMeter.store ((float) m.makeup, std::memory_order_relaxed);
+        holdingMeter.store (m.holding, std::memory_order_relaxed);
+        addHistory (n, inMax, outMax, m);
+        start += n;
+    }
+}
+
+void DynamiqProcessor::addHistory (int numSamples, float inMax, float outMax, const dsp::CompressorEngine::Meters& m) noexcept
+{
+    auto& a = historyAccumulator;
+    const auto toDb = [] (float x) { return juce::Decibels::gainToDecibels (x, -120.0f); };
+    a.inDb = juce::jmax (a.inDb, toDb (inMax));
+    a.outDb = juce::jmax (a.outDb, toDb (outMax));
+    a.levelDb = juce::jmax (a.levelDb, (float) m.level);
+    a.peakDb = juce::jmax (a.peakDb, (float) m.peak);
+    a.liftDb = juce::jmax (a.liftDb, (float) m.lift);
+    if (historyCountdown <= 0)
+        historyCountdown = juce::jmax (1, juce::roundToInt (historyStepSeconds * currentSampleRate));
+    historyCountdown -= numSamples;
+    if (historyCountdown > 0)
+        return;
+    const auto scope = historyFifo.write (1);   // full (editor closed): the point is dropped
+    if (scope.blockSize1 > 0)
+        historyBuffer[(size_t) scope.startIndex1] = a;
+    a = {};
+}
+
+int DynamiqProcessor::readHistory (HistoryPoint* dest, int max) noexcept
+{
+    const auto scope = historyFifo.read (juce::jmin (max, historyFifo.getNumReady()));
+    int n = 0;
+    for (int i = 0; i < scope.blockSize1; ++i)
+        dest[n++] = historyBuffer[(size_t) (scope.startIndex1 + i)];
+    for (int i = 0; i < scope.blockSize2; ++i)
+        dest[n++] = historyBuffer[(size_t) (scope.startIndex2 + i)];
+    return n;
 }
 
 void DynamiqProcessor::processWet (float* mid, float* side, int numSamples) noexcept
@@ -308,6 +364,13 @@ DynamiqProcessor::Meters DynamiqProcessor::takeMeters() noexcept
     m.holding = holdingMeter.load();
     m.inPeak = inPeak.exchange (0.0f);
     m.outPeak = outPeak.exchange (0.0f);
+    for (size_t ch = 0; ch < 2; ++ch)
+    {
+        m.levelCh[ch] = levelCh[ch].exchange (0.0f);
+        m.peakCh[ch] = peakCh[ch].exchange (0.0f);
+        m.inCh[ch] = inCh[ch].exchange (0.0f);
+        m.outCh[ch] = outCh[ch].exchange (0.0f);
+    }
     return m;
 }
 

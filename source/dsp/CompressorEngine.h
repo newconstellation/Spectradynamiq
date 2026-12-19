@@ -248,6 +248,11 @@ public:
             meters.level = std::max (meters.level, std::max (level.reductionDb (0), level.reductionDb (1)));
             meters.peak = std::max (meters.peak, std::max (peak.reductionDb (0), peak.reductionDb (1)));
             meters.lift = std::max (meters.lift, std::max (level.liftDb (0), level.liftDb (1)));
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                meters.levelCh[(size_t) ch] = std::max (meters.levelCh[(size_t) ch], level.reductionDb (ch));
+                meters.peakCh[(size_t) ch] = std::max (meters.peakCh[(size_t) ch], peak.reductionDb (ch));
+            }
         }
         meters.makeup = makeup;
         meters.holding = level.holding();
@@ -256,6 +261,7 @@ public:
     struct Meters
     {
         double level = 0.0, peak = 0.0, lift = 0.0;   // dB, largest since the last take
+        std::array<double, 2> levelCh {}, peakCh {};   // per channel (L/R or M/S)
         double makeup = 0.0;
         bool holding = false;                          // upward lift held under the Floor
     };
@@ -304,6 +310,7 @@ private:
     void clearMeters() noexcept
     {
         meters.level = meters.peak = meters.lift = 0.0;
+        meters.levelCh = meters.peakCh = {};
     }
 
     double rate = 48000.0, makeupCoefficient = 0.0, gainCoefficient = 0.0;
