@@ -7,12 +7,20 @@ works as a clean mastering compressor or a coloured one.
 
 Part of the SPECTRA plugin family (HARMONIQ, TRANSMORPHIQ).
 
-## Status: test prototype (v0.0.4)
+## Status: test prototype (v0.0.5)
 
 The full engine with JUCE's generic parameter editor and a meter strip
 (input, Level and Peak gain reduction, upward lift, auto makeup, output).
 The designed panel follows the mockup later. Not in this build yet: presets
 and A/B, external sidechain input, Delta listen.
+
+### What changed in v0.0.5
+
+Fix: the Sidechain HPF kept its 48 kHz tuning when the processing rate
+changed, so at 2x the default 90 Hz acted like 180 Hz and at 4x like
+360 Hz (also at 96 kHz sessions). The compressor heard much less low end
+at 2x and 4x than at 1x. Gain reduction now matches at every factor.
+`dmq_render` also prints processing time and latency.
 
 ### What changed in v0.0.4
 

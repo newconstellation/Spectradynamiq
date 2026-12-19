@@ -83,7 +83,13 @@ namespace dyn
     {
         static constexpr double offHz = 20.5;
 
-        void prepare (double sampleRate) noexcept { rate = sampleRate; setFrequency (hz); reset(); }
+        void prepare (double sampleRate) noexcept
+        {
+            rate = sampleRate;
+            g = 0.0;   // forces a retune: same frequency, new rate
+            setFrequency (hz);
+            reset();
+        }
         void reset() noexcept { s1 = s2 = 0.0; }
 
         void setFrequency (double frequency) noexcept

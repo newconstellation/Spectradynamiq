@@ -6,6 +6,8 @@
 // numbers before anyone listens.
 #include "PluginProcessor.h"
 
+#include <chrono>
+
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -99,12 +101,15 @@ int main (int argc, char** argv)
     const auto latency = p.getLatencySamples();
     double levelSum = 0, peakSum = 0, liftSum = 0, levelMax = 0, peakMax = 0, liftMax = 0;
     int blocks = 0;
+    double processSeconds = 0.0;
     for (int start = 0; start < frames + latency; start += block)
     {
         for (int i = 0; i < block; ++i)
             for (int ch = 0; ch < 2; ++ch)
                 buffer.setSample (ch, i, start + i < frames ? in[(size_t) (2 * (start + i) + ch)] : 0.0f);
+        const auto t0 = std::chrono::steady_clock::now();
         p.processBlock (buffer, midi);
+        processSeconds += std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         for (int i = 0; i < block; ++i)
         {
             const auto t = start + i - latency;
@@ -120,6 +125,8 @@ int main (int argc, char** argv)
     }
 
     const auto a = measure (in), b = measure (out);
+    std::printf ("cpu       %.2f %% of one core in real time; latency %d samples (%.2f ms at 48 kHz)\n",
+                 100.0 * processSeconds / ((frames + latency) / 48000.0), latency, latency / 48.0);
     std::printf ("          peak dBFS   RMS dB   crest dB   level spread dB   punch dB\n");
     std::printf ("input     %8.2f %8.2f %9.2f %15.2f %10.2f\n", a.peak, a.rms, a.crest, a.spread, a.fast);
     std::printf ("output    %8.2f %8.2f %9.2f %15.2f %10.2f\n", b.peak, b.rms, b.crest, b.spread, b.fast);
