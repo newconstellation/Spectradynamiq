@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SPECTRA_DYNAMIQ VERSION 0.0.6 LANGUAGES C CXX)
+project(SPECTRA_DYNAMIQ VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,7 +60,20 @@ if(SH_BUILD_PLUGIN)
     target_sources(SpectraDynamiq PRIVATE
         source/PluginProcessor.cpp
         source/PluginEditor.cpp
-        source/Parameters.cpp)
+        source/Parameters.cpp
+        source/PresetManager.cpp
+        source/ui/Theme.cpp
+        source/ui/Controls.cpp
+        source/ui/Displays.cpp)
+
+    # Embedded fonts (SIL Open Font License, see resources/fonts).
+    juce_add_binary_data(dmq_assets SOURCES
+        resources/fonts/Michroma-Regular.ttf
+        resources/fonts/BarlowSemiCondensed-SemiBold.ttf
+        resources/fonts/BarlowSemiCondensed-Bold.ttf
+        resources/fonts/IBMPlexMono-Regular.ttf
+        resources/fonts/IBMPlexMono-Medium.ttf)
+    set_target_properties(dmq_assets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     target_compile_definitions(SpectraDynamiq PUBLIC
         JUCE_WEB_BROWSER=0
@@ -71,6 +84,7 @@ if(SH_BUILD_PLUGIN)
     target_link_libraries(SpectraDynamiq
         PRIVATE
             dmq_dsp
+            dmq_assets
             juce::juce_audio_utils
             juce::juce_dsp
         PUBLIC

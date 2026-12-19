@@ -7,12 +7,34 @@ works as a clean mastering compressor or a coloured one.
 
 Part of the SPECTRA plugin family (HARMONIQ, TRANSMORPHIQ).
 
-## Status: test prototype (v0.0.6)
+## Status: test prototype (v0.1.0)
 
-The full engine with JUCE's generic parameter editor and a meter strip
-(input, Level and Peak gain reduction, upward lift, auto makeup, output).
-The designed panel follows the mockup later. Not in this build yet: presets
-and A/B, external sidechain input, Delta listen.
+The full engine with the designed panel from the mockup, factory and user
+presets, and A/B compare. Not in this build yet: external sidechain input,
+Delta listen.
+
+![Editor](docs/editor-v0.1.0.png)
+
+### What changed in v0.1.0
+
+- The designed editor (1280 x 904, resizable 50 to 150 %), ported from
+  TRANSMORPHIQ's editor code. Layout comes from the mockup:
+  `tools/measure_layout.js` measures it with Playwright and
+  `tools/gen_layout.py` writes `source/ui/LayoutData.h`.
+- Header: preset browser (save, delete, edited dot), A/B with copy,
+  oversampling, bypass.
+- Hero: 6 s gain-reduction history (input, output, Level, Peak and lift,
+  thresholds dashed), the static curve with a live dot, the GR meter.
+- Each stage has its own GR meter (Mid and Side bars in M/S), the tone plate
+  with notes, and the Tone Scope runs the real saturator at the stage's live
+  level and drive (including the drive the compression adds).
+- The processor records a lock-free 10 ms history and per-channel meters.
+- Factory presets: Glue & Sheen, Clean Master, Iron Weight, Wide M/S
+  Polish, Two-Way Leveller, Tape Bus, Drum Crush (Parallel), Vocal
+  Leveller, Init. User presets are XML files (`.dmqpreset`) in
+  `~/Library/Application Support/SPECTRA/SPECTRA DYNAMIQ/Presets`.
+  Bypass, oversampling and Listen are session settings, left alone by
+  presets and A/B.
 
 ### What changed in v0.0.6
 
