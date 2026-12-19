@@ -7,12 +7,18 @@ works as a clean mastering compressor or a coloured one.
 
 Part of the SPECTRA plugin family (HARMONIQ, TRANSMORPHIQ).
 
-## Status: test prototype (v0.0.5)
+## Status: test prototype (v0.0.6)
 
 The full engine with JUCE's generic parameter editor and a meter strip
 (input, Level and Peak gain reduction, upward lift, auto makeup, output).
 The designed panel follows the mockup later. Not in this build yet: presets
 and A/B, external sidechain input, Delta listen.
+
+### What changed in v0.0.6
+
+Oversampling defaults to 4x (62 samples of latency at 48 kHz, about 5 to
+7 % of one Apple Silicon core). New instances start at 4x; saved sessions
+keep the setting they were saved with.
 
 ### What changed in v0.0.5
 
@@ -69,7 +75,7 @@ stereo float) prints these numbers for any settings.
 
 ### Signal path
 
-Input gain, then (oversampled 1x/2x/4x, default 2x):
+Input gain, then (oversampled 1x/2x/4x, default 4x):
 
     Level -> Tone 1 -> Peak -> Tone 2 -> Makeup        (Stage Order can swap Level and Peak)
 

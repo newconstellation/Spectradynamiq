@@ -165,3 +165,11 @@ TEST_F (ProcessorTest, EditorOpens)
     juce::Graphics g (img);
     editor->paintEntireComponent (g, false);
 }
+
+TEST_F (ProcessorTest, DefaultsToFourTimesOversampling)
+{
+    DynamiqProcessor p;
+    auto* os = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter ("os"));
+    ASSERT_NE (os, nullptr);
+    EXPECT_EQ (os->getIndex(), 2);
+}

@@ -141,7 +141,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         // Changing it changes the latency, which hosts handle best while
         // stopped. Kept automatable so the generic editor shows it.
         g->addChild (std::make_unique<AudioParameterChoice> (pid (ids::oversampling), "Oversampling",
-            StringArray { "1x", "2x", "4x" }, 1));
+            StringArray { "1x", "2x", "4x" }, 2));   // 4x: J preferred it by ear (open top, width, depth)
         layout.add (std::move (g));
     }
     layout.add (std::make_unique<AudioParameterBool> (pid (ids::bypass), "Bypass", false));
