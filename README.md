@@ -142,3 +142,17 @@ With `SH_COPY_PLUGIN=ON` the AU and VST3 are copied into
 `~/Library/Audio/Plug-Ins/`.
 
 Plugin code `Dmq1`, manufacturer `Sptr`, bundle `com.spectra.dynamiq`.
+
+## Installer (macOS)
+
+Every merge to `main` builds an installer for the AU and VST3 (universal, into
+`/Library/Audio/Plug-Ins/`), under Artifacts on the workflow run's page. A tag
+like `v1.0.0` also publishes it as a GitHub Release. Both are signed and
+notarized once the signing secret is set up: see
+[packaging/README.md](packaging/README.md).
+
+To build one on your own Mac: `packaging/build_installer.sh`.
+
+The version comes from `project()` in `CMakeLists.txt`. Raise it (at least the
+last number) for every build you install for testing: macOS and DAWs cache Audio
+Units by version, and can keep loading an older copy otherwise.

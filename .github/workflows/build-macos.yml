@@ -3,6 +3,7 @@ name: macOS build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -63,3 +64,21 @@ jobs:
             build/SpectraDynamiq_artefacts/Release/VST3
             build/SpectraDynamiq_artefacts/Release/AU
             build/SpectraDynamiq_artefacts/Release/Standalone
+
+      # A tarball, because artifacts lose the executable bits.
+      - name: Pack the plugins for the installer job
+        run: tar -czf plugins.tgz -C build/SpectraDynamiq_artefacts/Release AU VST3
+
+      - name: Hand the plugins to the installer job
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-input
+          path: plugins.tgz
+          retention-days: 1
+
+  installer:
+    needs: build
+    uses: ./.github/workflows/installer.yml
+    permissions:
+      contents: write # for the release a version tag makes
+    secrets: inherit
